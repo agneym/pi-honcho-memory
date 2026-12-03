@@ -4,17 +4,21 @@ import type { HonchoHandles } from "./client.js";
 const PERSISTENT_MEMORY_HEADER = "[Persistent memory]";
 const USER_PROFILE_LABEL = "User profile";
 const PROJECT_SUMMARY_LABEL = "Project summary";
+const PEER_CARD_LABEL = "User card";
 interface CachedMemoryParts {
+  peerCard: string | null;
   userProfile: string | null;
   projectSummary: string | null;
 }
 
 interface CachedHonchoContext {
   peerRepresentation?: string | null;
+  peerCard?: string[] | null;
   summary?: { content?: string | null } | null;
 }
 
 const EMPTY_MEMORY: CachedMemoryParts = {
+  peerCard: null,
   userProfile: null,
   projectSummary: null,
 };
@@ -43,6 +47,7 @@ const normalizeMemoryText = (value?: string | null): string | null => {
 };
 
 export const buildCachedMemoryParts = (context: CachedHonchoContext): CachedMemoryParts => ({
+  peerCard: normalizeMemoryText(context.peerCard?.join("\n")),
   userProfile: normalizeMemoryText(context.peerRepresentation),
   projectSummary: normalizeMemoryText(context.summary?.content),
 });
@@ -55,6 +60,7 @@ export const buildProjectSummaryText = (projectSummary: string | null): string |
 
 const buildCombinedMemoryText = (parts: CachedMemoryParts): string | null => {
   const sections = [
+    parts.peerCard ? `${PEER_CARD_LABEL}:\n${parts.peerCard}` : null,
     parts.userProfile ? `${USER_PROFILE_LABEL}:\n${parts.userProfile}` : null,
     parts.projectSummary ? `${PROJECT_SUMMARY_LABEL}:\n${parts.projectSummary}` : null,
   ].filter((section): section is string => section !== null);
@@ -88,16 +94,52 @@ export const flushPending = (): Promise<void> => pendingSave;
 // --- Memory fetch ---
 
 /**
- * Fetch both user profile and project summary from Honcho and cache them.
- * Called once at session start — project summary is frozen for the session.
+ * Representation options for a query-driven fetch. Unset knobs are left out so
+ * Honcho's server-side defaults apply.
  */
-export const refreshMemoryCache = async (handles: HonchoHandles): Promise<void> => {
+export const buildRepresentationOptions = (
+  config: HonchoHandles["config"],
+  searchQuery: string,
+): Record<string, string | number | boolean> => {
+  const options: Record<string, string | number | boolean> = { searchQuery };
+  if (config.searchTopK !== undefined) {
+    options.searchTopK = config.searchTopK;
+  }
+  if (config.maxConclusions !== undefined) {
+    options.maxConclusions = config.maxConclusions;
+  }
+  if (config.includeMostFrequent !== undefined) {
+    options.includeMostFrequent = config.includeMostFrequent;
+  }
+  if (config.searchMaxDistance !== undefined) {
+    options.searchMaxDistance = config.searchMaxDistance;
+  }
+  return options;
+};
+
+/** The peer whose view of the user is read: pi's own, or the user's shared self-representation. */
+export const getObserverPeer = (handles: HonchoHandles): HonchoHandles["userPeer"] =>
+  handles.config.memoryPerspective === "user" ? handles.userPeer : handles.aiPeer;
+
+/**
+ * Fetch the user card, user profile and project summary from Honcho and cache them.
+ * Called at session start, and again with the first prompt as `searchQuery` when
+ * query-driven retrieval is configured. The result stays frozen for the session.
+ */
+export const refreshMemoryCache = async (
+  handles: HonchoHandles,
+  searchQuery?: string,
+): Promise<void> => {
   try {
+    const query = searchQuery?.trim();
     const ctx = await handles.session.context({
       summary: true,
-      peerPerspective: handles.aiPeer,
+      peerPerspective: getObserverPeer(handles),
       peerTarget: handles.userPeer,
       tokens: handles.config.contextTokens,
+      ...(query
+        ? { representationOptions: buildRepresentationOptions(handles.config, query) }
+        : {}),
     });
 
     cachedMemory = buildCachedMemoryParts(ctx);

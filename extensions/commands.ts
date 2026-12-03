@@ -51,6 +51,10 @@ const buildStatusLines = (
   lines.push(`AI peer:      ${config.aiPeerId}`);
   lines.push(`Session mode: ${getSessionStrategyLabel(config.sessionStrategy)}`);
   lines.push(`Context toks: ${config.contextTokens}`);
+  lines.push(`Perspective:  ${config.memoryPerspective}`);
+  lines.push(
+    `Retrieval:    topK=${config.searchTopK ?? "(default)"} max=${config.maxConclusions ?? "(default)"}`,
+  );
   lines.push(`Msg max len:  ${config.maxMessageLength}`);
   lines.push(`Search limit: ${config.searchLimit}`);
   lines.push(`Tool preview: ${config.toolPreviewLength}`);

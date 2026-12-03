@@ -36,6 +36,8 @@ const setStatus = (
 
 export default function honcho(pi: ExtensionAPI): void {
   let initializing: Promise<void> | null = null;
+  // True once this session's memory has been fetched with a prompt as the search query.
+  let queriedThisSession = false;
 
   // --- Register tools & commands (always, so they can show helpful errors if not connected) ---
   registerTools(pi);
@@ -72,6 +74,7 @@ export default function honcho(pi: ExtensionAPI): void {
 
   pi.on("session_start", (_event, ctx) => {
     clearHandles();
+    queriedThisSession = false;
     clearCachedMemory();
     backgroundInit(ctx);
   });
@@ -79,6 +82,7 @@ export default function honcho(pi: ExtensionAPI): void {
   pi.on("session_switch", async (_event, ctx) => {
     await flushPending();
     clearHandles();
+    queriedThisSession = false;
     clearCachedMemory();
     backgroundInit(ctx);
   });
@@ -86,6 +90,7 @@ export default function honcho(pi: ExtensionAPI): void {
   pi.on("session_fork", async (_event, ctx) => {
     await flushPending();
     clearHandles();
+    queriedThisSession = false;
     clearCachedMemory();
     backgroundInit(ctx);
   });
@@ -96,6 +101,17 @@ export default function honcho(pi: ExtensionAPI): void {
     // Wait for initial bootstrap if it's still running on the very first prompt
     if (initializing) {
       await initializing;
+    }
+
+    /*
+     * Query-driven retrieval: refetch once, with the session's first prompt as the
+     * search query, so the representation is selected for what the session is about.
+     * Later prompts reuse the cache, which keeps the system prompt stable.
+     */
+    const handles = getHandles();
+    if (handles && handles.config.searchTopK !== undefined && !queriedThisSession) {
+      queriedThisSession = true;
+      await refreshMemoryCache(handles, event.prompt);
     }
 
     const memoryText = getCachedMemory();
