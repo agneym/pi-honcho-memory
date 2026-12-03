@@ -3,6 +3,7 @@ import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 
 export type HonchoSessionStrategy = "repo" | "git-branch" | "directory";
+export type HonchoMemoryPerspective = "ai" | "user";
 
 export const DEFAULT_CONTEXT_TOKENS = 1200;
 export const DEFAULT_MAX_MESSAGE_LENGTH = 8000;
@@ -21,6 +22,11 @@ export interface HonchoExtensionConfig {
   maxMessageLength: number;
   searchLimit: number;
   toolPreviewLength: number;
+  memoryPerspective: HonchoMemoryPerspective;
+  searchTopK?: number;
+  maxConclusions?: number;
+  includeMostFrequent?: boolean;
+  searchMaxDistance?: number;
 }
 
 interface ConfigFileHost {
@@ -32,6 +38,11 @@ interface ConfigFileHost {
   maxMessageLength?: number;
   searchLimit?: number;
   toolPreviewLength?: number;
+  memoryPerspective?: string;
+  searchTopK?: number | string;
+  maxConclusions?: number | string;
+  includeMostFrequent?: boolean | string;
+  searchMaxDistance?: number | string;
 }
 
 interface ConfigFile {
@@ -65,6 +76,51 @@ export const normalizePositiveInteger = (
 
   return fallback;
 };
+
+/** A retrieval count clamped to the 1-100 range Honcho accepts, or undefined when unset or invalid. */
+export const normalizeRetrievalCount = (
+  value: number | string | null | undefined,
+): number | undefined => {
+  const parsed = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isFinite(parsed)) {
+    return undefined;
+  }
+  return Math.min(100, Math.max(1, Math.trunc(parsed)));
+};
+
+/** A semantic distance clamped to 0.0-1.0, or undefined when unset or invalid. */
+export const normalizeDistance = (
+  value: number | string | null | undefined,
+): number | undefined => {
+  const parsed = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (typeof parsed !== "number" || !Number.isFinite(parsed)) {
+    return undefined;
+  }
+  return Math.min(1, Math.max(0, parsed));
+};
+
+/** A tri-state flag: undefined when unset so the parameter is left out of the request. */
+export const normalizeOptionalFlag = (
+  value: boolean | string | null | undefined,
+): boolean | undefined => {
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "string") {
+    const word = value.trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(word)) {
+      return true;
+    }
+    if (["false", "0", "no", "off"].includes(word)) {
+      return false;
+    }
+  }
+  return undefined;
+};
+
+export const normalizeMemoryPerspective = (
+  value: string | null | undefined,
+): HonchoMemoryPerspective => (value === "user" ? "user" : "ai");
 
 export const readConfigFile = async (): Promise<ConfigFile | null> => {
   try {
@@ -141,6 +197,19 @@ export const resolveConfig = async (): Promise<HonchoExtensionConfig> => {
     maxMessageLength,
     searchLimit,
     toolPreviewLength,
+    memoryPerspective: normalizeMemoryPerspective(
+      process.env.HONCHO_MEMORY_PERSPECTIVE || piHost?.memoryPerspective,
+    ),
+    searchTopK: normalizeRetrievalCount(process.env.HONCHO_SEARCH_TOP_K || piHost?.searchTopK),
+    maxConclusions: normalizeRetrievalCount(
+      process.env.HONCHO_MAX_CONCLUSIONS || piHost?.maxConclusions,
+    ),
+    includeMostFrequent: normalizeOptionalFlag(
+      process.env.HONCHO_INCLUDE_MOST_FREQUENT || piHost?.includeMostFrequent,
+    ),
+    searchMaxDistance: normalizeDistance(
+      process.env.HONCHO_SEARCH_MAX_DISTANCE || piHost?.searchMaxDistance,
+    ),
   };
 };
 

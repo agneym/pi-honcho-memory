@@ -4,6 +4,7 @@ import { StringEnum } from "@mariozechner/pi-ai";
 import { Type } from "@sinclair/typebox";
 import type { HonchoHandles } from "./client.js";
 import { getHandles } from "./client.js"; // eslint-disable-line no-duplicate-imports
+import { getObserverPeer } from "./memory.js";
 
 const ensureConnected = (): HonchoHandles => {
   const handles = getHandles();
@@ -88,8 +89,9 @@ export const registerTools = (pi: ExtensionAPI): void => {
     async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
       const handles = ensureConnected();
 
-      const result = await handles.aiPeer.chat(params.query, {
-        target: handles.userPeer,
+      const observer = getObserverPeer(handles);
+      const result = await observer.chat(params.query, {
+        ...(observer === handles.userPeer ? {} : { target: handles.userPeer }),
         session: handles.session,
         reasoningLevel: params.reasoningLevel ?? "low",
       });
